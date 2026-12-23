@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오늘 할 일</title>
+<style>
+  /* 1. 꾸미기 */
+  :root { color-scheme: light dark; --bg:#eef4f1; --ink:#17302a; --line:#b5ccc3; --accent:#0f766e; --on:#fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#10201c; --ink:#e3efea; --line:#32534a; --accent:#5eead4; --on:#10201c; }
+  }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"Apple SD Gothic Neo","Malgun Gothic",sans-serif; }
+  .app { display:flex; max-width:48rem; margin:0 auto; }
+  nav { width:14rem; flex-shrink:0; padding:2rem 1rem; border-right:1px solid var(--line); }
+  nav input { width:100%; box-sizing:border-box; font:inherit; font-size:.9rem; color:inherit; background:transparent; border:1px solid var(--line); border-radius:0; padding:.5rem .8rem; margin-bottom:1rem; cursor:pointer; }
+  nav input:hover, nav input:focus-visible { border-color:var(--accent); }
+  summary { display:flex; align-items:center; gap:.5rem; list-style:none; cursor:pointer; padding:.5rem 0; font-weight:600; }
+  summary::-webkit-details-marker { display:none; }
+  summary svg { width:1.15rem; height:1.15rem; fill:none; stroke:var(--accent); stroke-width:1.7; stroke-linejoin:round; }
+  summary::after { content:""; margin-left:auto; width:.4rem; height:.4rem; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); }
+  details[open] summary::after { transform:rotate(45deg); }
+  details[open] summary svg { fill:var(--line); }
+  .calendar { display:grid; grid-template-columns:repeat(7, 1fr); gap:2px; text-align:center; font-size:.75rem; max-width:12rem; }
+  nav button { aspect-ratio:1; padding:0; font-size:.75rem; background:transparent; color:var(--ink); border:1px solid var(--line); border-radius:0; }
+  nav button:hover { border-color:var(--accent); }
+  nav button.has { text-decoration:underline; text-underline-offset:3px; font-weight:700; }
+  nav button.today { border:2px solid var(--accent); }
+  nav button.active { background:var(--accent); color:var(--on); }
+  main { flex:1; min-width:0; padding:2rem 1rem; }
+  @media (max-width:36rem) { .app { display:block; } nav { width:auto; border-right:0; border-bottom:1px solid var(--line); } }
+  form { display:flex; gap:.5rem; }
+  input[type=text] { flex:1; min-width:0; padding:.7rem; font:inherit; color:inherit; background:transparent; border:2px solid var(--line); border-radius:0; }
+  button { font:inherit; cursor:pointer; border:0; border-radius:0; padding:.5rem .9rem; background:var(--accent); color:var(--on); }
+  form input[type=text] { font-size:.95rem; border-width:1px; border-radius:0; padding:.6rem 1.1rem; }
+  form input[type=text]:hover, form input[type=text]:focus-visible { border-color:var(--accent); }
+  form button { font-size:.95rem; border-radius:0; padding:.6rem 1.2rem; background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  form button:hover, form button:focus-visible { background:var(--accent); color:var(--on); }
+  ul { list-style:none; padding:0; }
+  li { display:flex; align-items:center; gap:.7rem; padding:.8rem 0; border-bottom:1px solid var(--line); }
+  li span { flex:1; overflow-wrap:anywhere; }
+  li input { width:1.3rem; height:1.3rem; accent-color:var(--accent); }
+  li input:checked + span { text-decoration:line-through; opacity:.5; }
+  li button { background:transparent; color:var(--ink); border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<!-- 2. 화면에 보이는 뼈대 -->
+<div class="app">
+<nav>
+  <input type="date" id="picker" aria-label="날짜 고르기">
+  <div id="folders"></div>
+</nav>
+<main>
+  <h1 id="title">오늘 할 일</h1>
+  <form id="form">
+    <input type="text" id="text" placeholder="할 일을 적어보세요" aria-label="새 할 일">
+    <button>추가</button>
+  </form>
+  <ul id="list"></ul>
+  <button type="button" id="carry" hidden></button>
+</main>
+</div>
+
+<script>
+// 3. 동작
+const form = document.getElementById('form');
+const text = document.getElementById('text');
+const list = document.getElementById('list');
+const title = document.getElementById('title');
+const folders = document.getElementById('folders');
+const picker = document.getElementById('picker');
+
+// 날짜를 "2026-12-23" 모양의 글자로 만들기
+function dateKey(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+const today = dateKey(new Date());
+let selected = today;                  // 지금 보고 있는 날짜
+let days = {};                         // 날짜별 할 일 모음
+
+// 불러오기
+try {
+  days = JSON.parse(localStorage.getItem('days') || '{}');
+  // 예전에 저장한 목록은 오늘 날짜로 옮기기
+  const old = JSON.parse(localStorage.getItem('todos') || 'null');
+  if (old) {
+    days[today] = (days[today] || []).concat(old);
+    localStorage.setItem('days', JSON.stringify(days));
+    localStorage.removeItem('todos');
+  }
+} catch (e) {}
+
+function save() {
+  try { localStorage.setItem('days', JSON.stringify(days)); } catch (e) {}
+}
+
+// 왼쪽 폴더 그리기
+function drawFolders() {
+  folders.textContent = '';
+  const keys = Object.keys(days).filter(function (k) { return days[k].length > 0; });
+  [today, selected].forEach(function (k) { if (!keys.includes(k)) keys.push(k); });
+  const months = [...new Set(keys.map(function (k) { return k.slice(0, 7); }))].sort().reverse();
+  months.forEach(function (month) {
+    const year = Number(month.slice(0, 4));
+    const m = Number(month.slice(5, 7));
+    const folder = document.createElement('details');
+    folder.open = month === selected.slice(0, 7);
+    const name = document.createElement('summary');
+    name.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h6l2 2.5h10V19H3z"/></svg>';
+    name.append(year + '년 ' + m + '월');
+    const calendar = document.createElement('div');
+    calendar.className = 'calendar';
+    ['일', '월', '화', '수', '목', '금', '토'].forEach(function (w) {
+      const head = document.createElement('span');
+      head.textContent = w;
+      calendar.append(head);
+    });
+    const first = new Date(year, m - 1, 1).getDay();      // 1일의 요일
+    const last = new Date(year, m, 0).getDate();          // 그 달의 마지막 날
+    for (let i = 0; i < first; i++) calendar.append(document.createElement('span'));
+    for (let d = 1; d <= last; d++) {
+      const key = month + '-' + String(d).padStart(2, '0');
+      const day = document.createElement('button');
+      day.textContent = d;
+      if (days[key] && days[key].length) day.classList.add('has');
+      if (key === today) day.classList.add('today');
+      if (key === selected) day.classList.add('active');
+      day.addEventListener('click', function () { show(key); });
+      calendar.append(day);
+    }
+    folder.append(name, calendar);
+    folders.append(folder);
+  });
+}
+
+// 고른 날짜의 할 일 보여주기
+function show(key) {
+  selected = key;
+  picker.value = key;
+  // 오늘에서 며칠 떨어졌는지 계산
+  const diff = Math.round((new Date(key) - new Date(today)) / 86400000);
+  const names = { '-2': '그저께', '-1': '어제', '0': '오늘', '1': '내일', '2': '모레' };
+  const label = names[diff] || Number(key.slice(5, 7)) + '월 ' + Number(key.slice(8)) + '일';
+  title.textContent = label + (diff < 0 ? ' 한 일' : ' 할 일');
+  list.textContent = '';
+  (days[key] || []).forEach(function (todo) {
+    const item = document.createElement('li');
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = todo.done;
+    check.addEventListener('change', function () { todo.done = check.checked; save(); });
+    const label = document.createElement('span');
+    label.textContent = todo.value;
+    const remove = document.createElement('button');
+    remove.textContent = '삭제';
+    remove.addEventListener('click', function () {
+      days[key].splice(days[key].indexOf(todo), 1);
+      save();
+      show(key);
+    });
+    item.append(check, label, remove);
+    list.append(item);
+  });
+  drawFolders();
+  drawCarry();
+}
+
+form.addEventListener('submit', function (event) {
+  event.preventDefault();
+  const value = text.value.trim();
+  if (value === '') return;
+  if (!days[selected]) days[selected] = [];
+  days[selected].push({ value: value, done: false });
+  save();
+  show(selected);
+  text.value = '';
+  text.focus();
+});
+
+picker.addEventListener('change', function () { if (picker.value) show(picker.value); });
+
+// 지난 날의 안 끝낸 일을 오늘로 옮기기
+const carry = document.getElementById('carry');
+function unfinished() {
+  return Object.keys(days).filter(function (k) { return k < today; }).sort()
+    .flatMap(function (k) { return days[k].filter(function (t) { return !t.done; }); });
+}
+function drawCarry() {
+  const count = unfinished().length;
+  carry.hidden = selected !== today || count === 0;
+  carry.textContent = '못 끝낸 일 ' + count + '개 오늘로 가져오기';
+}
+carry.addEventListener('click', function () {
+  const moved = unfinished();
+  Object.keys(days).filter(function (k) { return k < today; }).forEach(function (k) {
+    days[k] = days[k].filter(function (t) { return t.done; });
+  });
+  days[today] = (days[today] || []).concat(moved);
+  save();
+  show(today);
+});
+
+show(today);
+</script>
+</body>
+</html>
